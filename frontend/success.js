@@ -65,7 +65,9 @@ function renderReceipt(o) {
     $('receipt-heading').textContent = 'Payment Unsuccessful';
     $('receipt-message').textContent = 'Your payment did not go through, so you have not been charged. Please try checking out again.';
   } else if (o.status === 'PENDING') {
-    $('receipt-message').textContent = 'We are waiting for Paystack to confirm your payment. This page will update in a moment.';
+    $('receipt-label').textContent = 'Order Placed';
+    $('receipt-heading').textContent = 'Complete Your Payment with Pay@';
+    $('receipt-message').textContent = `Your order is reserved. To complete it, use the Pay@ account number shown on your receipt to pay ${formatRand(o.total)} at any supported retail or digital network. This page will update once your payment is confirmed.`;
   } else {
     $('receipt-message').textContent = 'Standard delivery takes about 2 weeks from payment. Express orders arrive sooner. Keep this receipt for your records.';
   }

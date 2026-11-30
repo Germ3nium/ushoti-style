@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Contact Us | Ushoti Style</title>
+  <meta name="description" content="Get in touch with Ushoti Style for order queries, returns, or general questions. We're here to help."/>
+  <link rel="canonical" href="https://ushotistyle.co.za/contact"/>
+  <meta property="og:site_name" content="Ushoti Style"/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:title" content="Contact Us | Ushoti Style"/>
+  <meta property="og:description" content="Get in touch with Ushoti Style for order queries, returns, or general questions. We're here to help."/>
+  <meta property="og:url" content="https://ushotistyle.co.za/contact"/>
+  <meta property="og:image" content="https://ushotistyle.co.za/images/collection-sneakers.jpg"/>
+  <link rel="stylesheet" href="style.css"/>
+  <style>
+    .product-card { cursor: pointer; }
+
+    .contact-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3rem;
+      margin-top: 2.5rem;
+    }
+    @media (max-width: 768px) {
+      .contact-grid { grid-template-columns: 1fr; gap: 2rem; }
+    }
+
+    .contact-info-block {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .contact-info-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+    }
+    .contact-info-item svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.5;
+      margin-top: 2px;
+    }
+    .contact-info-item h4 {
+      margin: 0 0 0.2rem;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      opacity: 0.6;
+    }
+    .contact-info-item p, .contact-info-item a {
+      margin: 0;
+      font-size: 1rem;
+      text-decoration: none;
+    }
+    .contact-info-item a:hover { text-decoration: underline; }
+
+    .contact-hours {
+      margin-top: 0.25rem;
+      font-size: 0.9rem;
+      opacity: 0.7;
+    }
+
+    .contact-form-block {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .contact-form-block label {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      opacity: 0.7;
+      margin-bottom: 0.25rem;
+      display: block;
+    }
+    .contact-form-block input,
+    .contact-form-block select,
+    .contact-form-block textarea {
+      width: 100%;
+      padding: 0.75rem 1rem;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      background: rgba(255,255,255,0.05);
+      color: inherit;
+      font-size: 1rem;
+      font-family: inherit;
+      box-sizing: border-box;
+      transition: border-color 0.2s;
+    }
+    .contact-form-block input:focus,
+    .contact-form-block select:focus,
+    .contact-form-block textarea:focus {
+      outline: none;
+      border-color: rgba(255,255,255,0.5);
+    }
+    .contact-form-block textarea { resize: vertical; min-height: 130px; }
+    .contact-form-block select option { background: #111; color: #fff; }
+
+    .contact-notice {
+      margin-top: 2.5rem;
+      padding: 1.25rem 1.5rem;
+      border-left: 3px solid rgba(255,255,255,0.3);
+      opacity: 0.75;
+      font-size: 0.95rem;
+    }
+
+    #contact-success {
+      display: none;
+      padding: 1rem 1.25rem;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.2);
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="sidebar-overlay" id="sidebar-overlay">
+    <div class="sidebar">
+      <div class="sidebar-header">
+        <span>Shop by Category</span>
+        <button class="sidebar-close" onclick="closeSidebar()">&times;</button>
+      </div>
+      <div class="sidebar-section open">
+        <button class="sidebar-section-toggle" onclick="toggleSidebarSection(this)">
+          Sneakers
+          <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="sidebar-links">
+          <a href="sneakers.html">View All Sneakers</a>
+          <a href="kids.html" class="promo">Kids Shoes</a>
+          <a href="sneakers.html" class="promo">New Arrivals</a>
+          <a href="sale.html" class="promo">On Sale</a>
+        </div>
+      </div>
+      <div class="sidebar-section">
+        <button class="sidebar-section-toggle" onclick="toggleSidebarSection(this)">
+          Hair
+          <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="sidebar-links">
+          <a href="hair.html">View All Hair</a>
+          <a href="hair.html" class="promo">New Arrivals</a>
+          <a href="hair.html" class="promo">On Sale</a>
+        </div>
+      </div>
+      <div class="sidebar-section">
+        <button class="sidebar-section-toggle" onclick="toggleSidebarSection(this)">
+          Fashion &amp; Beauty
+          <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="sidebar-links">
+          <a href="clothes.html">Clothes</a>
+          <a href="makeup.html">Makeup</a>
+          <a href="handbags.html">Handbags</a>
+          <a href="waist-trainers.html">Waist Trainers</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <nav>
+    <div class="nav-left">
+      <button class="sidebar-menu-btn" onclick="openSidebar()" aria-label="Open menu">
+        <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <a href="index.html" class="logo">Ushoti Style</a>
+    </div>
+    <div class="nav-links">
+      <a href="index.html" class="nav-hide-mobile">Home</a>
+      <div class="nav-shop">
+        <button type="button" class="nav-shop-toggle" aria-expanded="false" aria-controls="nav-shop-menu">
+          Shop <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="nav-shop-menu" id="nav-shop-menu">
+          <a href="sneakers.html">Sneakers</a>
+          <a href="kids.html">Kids Sneakers</a>
+          <a href="hair.html">Hair</a>
+          <a href="clothes.html">Clothes</a>
+          <a href="makeup.html">Makeup</a>
+          <a href="handbags.html">Handbags</a>
+          <a href="waist-trainers.html">Waist Trainers</a>
+          <a href="sale.html" class="nav-shop-extra">On Sale</a>
+          <a href="products.html" class="nav-shop-extra">All Collections</a>
+        </div>
+      </div>
+      <a href="cart.html" class="cart-link">
+        <svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
+        <span>Cart</span>
+        <span class="cart-count">0</span>
+      </a>
+    </div>
+  </nav>
+
+  <div class="section terms-page" id="contact">
+    <p class="section-label">Support</p>
+    <h1 class="section-title">Contact Us</h1>
+    <div class="section-divider"></div>
+    <p>Have a question about your order, a return, or anything else? Fill in the form and we'll get back to you, or reach us directly using the details below.</p>
+
+    <div class="contact-grid">
+
+      <div class="contact-info-block">
+
+        <div class="contact-info-item">
+          <svg viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          <div>
+            <h4>Email</h4>
+            <a href="mailto:support@ushotistyle.co.za">support@ushotistyle.co.za</a>
+            <p class="contact-hours">We respond within 1 business day.</p>
+          </div>
+        </div>
+
+        <div class="contact-info-item">
+          <svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <div>
+            <h4>Location</h4>
+            <p>Gauteng, South Africa</p>
+          </div>
+        </div>
+
+        <div class="contact-info-item">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <div>
+            <h4>Business Hours</h4>
+            <p>Monday – Friday: 09:00 – 17:00</p>
+            <p class="contact-hours">Closed on weekends and South African public holidays.</p>
+          </div>
+        </div>
+
+        <div class="contact-notice">
+          <strong>Order queries:</strong> Please include your order number in your message so we can assist you as quickly as possible. Your order number is in your confirmation email and on your receipt page.
+        </div>
+
+      </div>
+
+      <div class="contact-form-block">
+        <div id="contact-success">
+          ✓ &nbsp;Thanks for reaching out! We'll get back to you within 1 business day.
+        </div>
+
+        <form id="contact-form" onsubmit="submitContactForm(event)" novalidate>
+          <div>
+            <label for="cf-name">Full Name</label>
+            <input type="text" id="cf-name" name="name" placeholder="Your full name" required/>
+          </div>
+          <div>
+            <label for="cf-email">Email Address</label>
+            <input type="email" id="cf-email" name="email" placeholder="your@email.com" required/>
+          </div>
+          <div>
+            <label for="cf-order">Order Number (optional)</label>
+            <input type="text" id="cf-order" name="order_number" placeholder="e.g. US-00123"/>
+          </div>
+          <div>
+            <label for="cf-subject">Subject</label>
+            <select id="cf-subject" name="subject" required>
+              <option value="" disabled selected>Select a topic…</option>
+              <option value="Order Status">Order Status</option>
+              <option value="Return or Exchange">Return or Exchange</option>
+              <option value="Payment Query">Payment Query</option>
+              <option value="Product Question">Product Question</option>
+              <option value="Delivery Query">Delivery Query</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label for="cf-message">Message</label>
+            <textarea id="cf-message" name="message" placeholder="Tell us how we can help…" required></textarea>
+          </div>
+          <button type="submit" class="btn" style="width:100%;justify-content:center;">Send Message</button>
+        </form>
+      </div>
+
+    </div>
+  </div>
+
+  <footer>
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a href="index.html" class="logo">Ushoti Style</a>
+        <p>Premium sneakers, hair, clothes, makeup, handbags and waist trainers, delivered with care across South Africa. Style is not a luxury — it is a standard.</p>
+      </div>
+      <div class="footer-col">
+        <h5>Shop</h5>
+        <a href="sneakers.html">Sneakers</a>
+        <a href="kids.html">Kids Sneakers</a>
+        <a href="hair.html">Hair</a>
+        <a href="clothes.html">Clothes</a>
+        <a href="makeup.html">Makeup</a>
+        <a href="handbags.html">Handbags</a>
+        <a href="waist-trainers.html">Waist Trainers</a>
+        <a href="sale.html">On Sale</a>
+        <a href="cart.html">My Cart</a>
+      </div>
+      <div class="footer-col">
+        <h5>Information</h5>
+        <a href="shipping.html">Shipping and Delivery Policy</a>
+        <a href="returns.html">Return, Exchange &amp; Refund Policy</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms &amp; Conditions</a>
+        <a href="contact.html">Contact Us</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2025 <span>Ushoti Style</span>. All rights reserved.</p>
+      <p>Proudly South African</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    function submitContactForm(e) {
+      e.preventDefault();
+      const form = document.getElementById('contact-form');
+      const name    = document.getElementById('cf-name').value.trim();
+      const email   = document.getElementById('cf-email').value.trim();
+      const subject = document.getElementById('cf-subject').value;
+      const order   = document.getElementById('cf-order').value.trim();
+      const message = document.getElementById('cf-message').value.trim();
+
+      const body = [
+        `Name: ${name}`,
+        `Email: ${email}`,
+        order ? `Order Number: ${order}` : null,
+        `Subject: ${subject}`,
+        ``,
+        message,
+      ].filter(l => l !== null).join('\n');
+
+      window.location.href = `mailto:support@ushotistyle.co.za?subject=${encodeURIComponent(subject + ' – Ushoti Style')}&body=${encodeURIComponent(body)}`;
+
+      form.reset();
+      document.getElementById('contact-success').style.display = 'block';
+    }
+  </script>
+</body>
+</html>

@@ -24,8 +24,8 @@ document.querySelectorAll('input[name="delivery_method"]').forEach(radio => {
   radio.addEventListener('change', syncDeliveryFields);
 });
 
-// ── How to pay: card (Paystack), EFT, or a choice (admin Settings tab) ──
-let paymentMethods = 'paystack';
+// ── How to pay: Pay@ RTP, EFT, or a choice (admin Settings tab) ──
+let paymentMethods = 'payat';
 
 function paymentMethod() {
   if (paymentMethods !== 'both') return paymentMethods;
@@ -33,7 +33,7 @@ function paymentMethod() {
 }
 
 function payButtonText() {
-  return paymentMethod() === 'eft' ? 'Place Order & Pay by EFT' : 'Pay Securely with Paystack';
+  return paymentMethod() === 'eft' ? 'Place Order & Pay by EFT' : 'Pay Securely with Pay@';
 }
 
 function syncPaymentChoice() {
@@ -42,7 +42,7 @@ function syncPaymentChoice() {
   document.getElementById('pay-btn').textContent = payButtonText();
   document.getElementById('pay-note-text').textContent = paymentMethod() === 'eft'
     ? "After you place the order you'll see our bank details. Use your order number as the reference."
-    : 'Secured by Paystack — Cards, EFT & more';
+    : 'Secured by Pay@ — Pay at retail & digital networks';
 }
 
 document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
@@ -50,9 +50,9 @@ document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
 });
 
 loadSettings().then(settings => {
-  if (['paystack', 'eft', 'both'].includes(settings.payment_methods)) paymentMethods = settings.payment_methods;
+  if (['payat', 'eft', 'both'].includes(settings.payment_methods)) paymentMethods = settings.payment_methods;
   syncPaymentChoice();
-}).catch(() => { /* card payment stays the default */ });
+}).catch(() => { /* Pay@ stays the default */ });
 
 async function handleCheckout(e) {
   e.preventDefault();
@@ -85,12 +85,12 @@ async function handleCheckout(e) {
     });
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !(data.payment_url || data.eft)) throw new Error(data.error || 'Could not start payment');
+    if (!res.ok || !(data.client_account_number || data.eft)) throw new Error(data.error || 'Could not start payment');
 
-    // The success page uses this to show the receipt when Paystack sends the customer back
+    // The success page uses this to show the receipt
     try { localStorage.setItem('ushoti_last_order', data.order_ref); } catch { /* ignore */ }
-    // EFT orders go straight to the order page with the bank details; card payments go to Paystack
-    window.location.href = data.eft ? `success.html?order=${data.order_ref}` : data.payment_url;
+    // EFT and Pay@ RTP orders both go to the success/receipt page
+    window.location.href = `success.html?order=${data.order_ref}`;
 
   } catch (err) {
     btn.textContent = payButtonText();

@@ -4,9 +4,9 @@
 //   GET    /api/settings              → shop settings shoppers need (delivery fee, banner, slideshow, trending sneakers)
 //   GET    /api/images/:id            → product photo uploaded from the admin page
 //   GET    /api/orders/:ref           → receipt for one order (the ref is an unguessable UUID)
-//   POST   /api/sign-payment          → creates a PENDING order and a Paystack payment, returns its checkout link
-//   POST   /api/verify-payment        → asks Paystack about an order's payment (the success page calls it)
-//   POST   /api/paystack-webhook      → Paystack payment notification (marks order PAID, emails the buyer)
+//   POST   /api/sign-payment          → creates a PENDING order and a Pay@ RTP, returns the client account number
+//   POST   /api/verify-payment        → polls Pay@ for an order's payment status (the success page calls it)
+//   POST   /api/payat-webhook         → Pay@ settled notification (marks order PAID, emails the buyer)
 //   POST   /api/admin/login           → swaps the admin PIN (or the admin key) for a session token
 //   Admin (Authorization: Bearer <session token or ADMIN_KEY>):
 //   GET    /api/admin/pin             → whether a PIN has been set
@@ -21,25 +21,50 @@
 //   POST   /api/admin/images          → upload a product photo (raw image body), returns its url
 //   PUT    /api/admin/settings        → update shop settings (delivery fee, banner, slideshow, trending sneakers)
 
-// Paystack: test or live is decided by which secret key is set (sk_test_... or sk_live_...).
-// PAYSTACK_API_BASE only exists so local tests can point at a stand-in server.
-const PAYSTACK_API = 'https://api.paystack.co';
-const paystackApi = env => env.PAYSTACK_API_BASE || PAYSTACK_API;
+// Pay@ YAPI: OAuth 2.0 client credentials. PAYAT_API_BASE only exists so local tests can point at a stand-in server.
+const PAYAT_API = 'https://go.payat.co.za/yapi/v1';
+const PAYAT_TOKEN_URL = 'https://go.payat.co.za/yapi/oauth/token';
+const payatApi = env => env.PAYAT_API_BASE || PAYAT_API;
+
+// In-memory token cache (lives for the lifetime of this Worker isolate, typically minutes to hours).
+// Cloudflare Workers are stateless across requests but a single isolate handles many requests,
+// so this avoids fetching a new token on every call without needing KV storage.
+let _payatToken = null;
+let _payatTokenExpiry = 0;
+
+async function getPayatToken(env) {
+  const now = Date.now();
+  if (_payatToken && now < _payatTokenExpiry) return _payatToken;
+  const res = await fetch(PAYAT_TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Basic ' + btoa(`${env.PAYAT_CLIENT_ID}:${env.PAYAT_CLIENT_SECRET}`),
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials&scope=rtp%3Aread%20rtp%3Acreate%3Asingle',
+  });
+  if (!res.ok) throw new Error(`Pay@ token request failed: HTTP ${res.status}`);
+  const data = await res.json();
+  _payatToken = data.access_token;
+  // Refresh 60 s before expiry to avoid using a token that expires mid-request
+  _payatTokenExpiry = now + (data.expires_in - 60) * 1000;
+  return _payatToken;
+}
 
 const EMAIL_FROM = 'Ushoti Style <orders@ushotistyle.co.za>';
 
 const DEFAULT_SHIPPING_FEE = 80; // used until the admin sets one
 const DEFAULT_PAXI_FEE = 150;
 const MAX_SHIPPING_FEE = 10000;
-// How customers can pay: Paystack (card), EFT (bank transfer to the shop's account), or a choice of both.
+// How customers can pay: payat (Pay@ RTP), EFT (manual bank transfer), or a choice of both.
 // EFT orders wait as AWAITING_EFT until the admin sees the money and marks them paid.
-const PAYMENT_METHODS = ['paystack', 'eft', 'both'];
+const PAYMENT_METHODS = ['payat', 'eft', 'both'];
 const BANK_FIELDS = ['account_holder', 'bank', 'account_number', 'branch_code', 'account_type'];
 // Combo deals for products ticked "Combo eligible", e.g. two R1100 sneakers for R1500.
 // Each deal is for one category (its group) and only counts products from that category.
 const MAX_COMBO_DEALS = 20;
 const MAX_COMBO_ITEMS = 6;
-const DEFAULT_BANNER = ['Premium Sneakers', 'Hair Extensions & Wigs', 'Secure Paystack Checkout', 'Nationwide Delivery', 'New Arrivals Weekly'];
+const DEFAULT_BANNER = ['Premium Sneakers', 'Hair Extensions & Wigs', 'Secure Payat Checkout', 'Nationwide Delivery', 'New Arrivals Weekly'];
 const MAX_BANNER_MESSAGES = 12;
 const MAX_BANNER_LENGTH = 80;
 // Home page "Trending Footwear" stories: a photo beside a sneaker's style and history.
@@ -167,8 +192,12 @@ export default {
         return await handleVerifyPayment(request, env, cors, ctx);
       }
 
-      if (pathname === '/api/paystack-webhook' && method === 'POST') {
-        return await handlePaystackWebhook(request, env, cors, ctx);
+      if (pathname === '/api/payat-webhook' && method === 'POST') {
+        return await handlePayatWebhook(request, env, cors, ctx);
+      }
+
+      if (pathname === '/api/payat-webhook' && method === 'GET') {
+        return new Response('OK', { status: 200, headers: cors });
       }
 
       // ── Admin routes ───────────────────────────────────────
@@ -263,7 +292,7 @@ async function getSettings(env) {
     banner: Array.isArray(banner) ? banner : DEFAULT_BANNER,
     stories: Array.isArray(stories) ? stories : DEFAULT_STORIES,
     slides: Array.isArray(slides) && slides.length ? slides : DEFAULT_SLIDES,
-    payment_methods: PAYMENT_METHODS.includes(stored.payment_methods) ? stored.payment_methods : 'paystack',
+    payment_methods: PAYMENT_METHODS.includes(stored.payment_methods) ? stored.payment_methods : 'payat',
     bank_details: bankDetails(safeJson(stored.bank_details, {})),
   };
 }
@@ -272,8 +301,8 @@ function bankDetails(raw) {
   return Object.fromEntries(BANK_FIELDS.map(k => [k, String(raw?.[k] || '').trim().slice(0, 60)]));
 }
 
-const eftEnabled = settings => settings.payment_methods !== 'paystack';
-const paystackEnabled = settings => settings.payment_methods !== 'eft';
+const eftEnabled = settings => settings.payment_methods !== 'payat';
+const payatEnabled = settings => settings.payment_methods !== 'eft';
 
 async function handleGetSettings(env, cors) {
   return json(await getSettings(env), {
@@ -323,7 +352,7 @@ async function handleSaveSettings(request, env, cors) {
     if (bank.account_number && !/^[0-9 ]{5,20}$/.test(bank.account_number)) {
       return json({ error: 'The account number can only have numbers' }, cors, 400);
     }
-    if (methods !== 'paystack' && !(bank.account_holder && bank.bank && bank.account_number)) {
+    if (methods !== 'payat' && !(bank.account_holder && bank.bank && bank.account_number)) {
       return json({ error: 'For EFT, add the account holder, bank and account number' }, cors, 400);
     }
     updates.payment_methods = methods;
@@ -589,7 +618,7 @@ async function handleSignPayment(request, env, cors, ctx) {
   if (express && settings.express_fee === null) return json({ error: 'Express delivery is not available right now' }, cors, 400);
   // EFT when the customer chose it, or when it's the only way to pay
   const eft = settings.payment_methods === 'eft' || (settings.payment_methods === 'both' && body.payment_method === 'eft');
-  if (!eft && !env.PAYSTACK_SECRET_KEY) return json({ error: 'Payments are not set up yet' }, cors, 503);
+  if (!eft && !(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET)) return json({ error: 'Payments are not set up yet' }, cors, 503);
   const shipping = paxi ? settings.paxi_fee : express ? settings.express_fee : settings.shipping_fee;
   // The order keeps subtotal and total, so the discount is always subtotal + shipping - total
   const discount = comboDiscount(items, settings.combo_deals);
@@ -623,39 +652,36 @@ async function handleSignPayment(request, env, cors, ctx) {
     return json({ order_ref: orderRef, eft: true }, cors);
   }
 
-  // Ask Paystack for a checkout page for this order. The order's ref is the payment's
-  // reference, so Paystack's notification and the verify call both lead back to it.
-  let checkout;
+  // Ask Pay@ to create an RTP for this order. The clientReferenceNumber ties the RTP back to our order.
+  // Pay@ returns a 14-digit clientAccountNumber the customer uses to pay at any supported network.
+  let clientAccountNumber;
   try {
-    const res = await fetch(`${paystackApi(env)}/transaction/initialize`, {
+    const token = await getPayatToken(env);
+    const res = await fetch(`${payatApi(env)}/merchant/rtp/create/single`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email:        sanitize(body.email_address),
-        amount:       Math.round(total * 100), // Paystack takes cents
-        currency:     'ZAR',
-        reference:    orderRef,
-        callback_url: `${env.RETURN_URL}?order=${orderRef}`,
-        metadata: {
-          order_number: orderRef.slice(0, 8).toUpperCase(),
-          cancel_action: env.CANCEL_URL, // where "Cancel payment" on Paystack's page goes
-          custom_fields: [
-            { display_name: 'Order', variable_name: 'order_number', value: orderRef.slice(0, 8).toUpperCase() },
-            { display_name: 'Items', variable_name: 'items', value: sanitize(itemName).slice(0, 200) },
-          ],
-        },
+        amount: Math.round(total * 100), // Pay@ uses cents
+        clientReferenceNumber: orderRef,
+        description: sanitize(itemName).slice(0, 256),
+        businessName: 'Ushoti Style',
       }),
     });
-    checkout = await res.json().catch(() => ({}));
-    if (!res.ok || !checkout.status || !checkout.data?.authorization_url) throw new Error(checkout.message || `HTTP ${res.status}`);
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok || !result.clientAccountNumber) throw new Error(result.errorCode || `HTTP ${res.status}`);
+    clientAccountNumber = result.clientAccountNumber;
   } catch (err) {
-    console.error('Paystack initialize failed:', err.message);
+    console.error('Pay@ RTP create failed:', err.message);
     await env.DB.prepare(`UPDATE orders SET status = 'FAILED', updated_at = ? WHERE order_ref = ?`)
       .bind(new Date().toISOString(), orderRef).run();
     return json({ error: 'We could not start the payment. Please try again in a moment.' }, cors, 502);
   }
 
-  return json({ payment_url: checkout.data.authorization_url, order_ref: orderRef }, cors);
+  // Store the clientAccountNumber so verify-payment and the webhook can look up the order
+  await env.DB.prepare(`UPDATE orders SET payment_id = ?, updated_at = ? WHERE order_ref = ?`)
+    .bind(clientAccountNumber, new Date().toISOString(), orderRef).run();
+
+  return json({ client_account_number: clientAccountNumber, order_ref: orderRef }, cors);
 }
 
 // ── Receipt ──────────────────────────────────────────────────
@@ -777,83 +803,91 @@ function comboSaving(unitPrices, deals) {
   return full(counts) - best(counts);
 }
 
-// ── Paystack payments ────────────────────────────────────────
+// ── Pay@ YAPI payments ───────────────────────────────────────
 // Two ways an order gets marked paid, and either is enough:
-//  1. Paystack's webhook, signed with our secret key (arrives even if the buyer closes the tab)
-//  2. The success page asking us to check, which we do by asking Paystack ourselves
-// Both end in applyPaystackResult, which checks the amount and currency.
+//  1. The success page polling /api/verify-payment, which reads the RTP status from Pay@
+//  2. Pay@'s settled webhook (configure the URL in the Pay@ merchant portal)
+// Both end in applyPayatResult, which checks the amount.
 
-async function handlePaystackWebhook(request, env, cors, ctx) {
-  if (!env.PAYSTACK_SECRET_KEY) return new Response('NOT_SET_UP', { status: 503, headers: cors });
-  const rawBody = await request.text();
-  const expected = await hmacSha512Hex(env.PAYSTACK_SECRET_KEY, rawBody);
-  if (!safeEqual(request.headers.get('x-paystack-signature') || '', expected)) {
-    return new Response('INVALID_SIGNATURE', { status: 401, headers: cors });
+// Pay@ webhook: called when an RTP settles. The body contains the clientAccountNumber.
+// Configure this URL in the Pay@ merchant portal: https://<your-worker>/api/payat-webhook
+async function handlePayatWebhook(request, env, cors, ctx) {
+  if (!(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET)) return new Response('NOT_SET_UP', { status: 503, headers: cors });
+  const event = await request.json().catch(() => ({}));
+  // Pay@ sends the clientAccountNumber of the settled RTP
+  const clientAccountNumber = String(event.clientAccountNumber || event.client_account_number || '');
+  if (clientAccountNumber) {
+    const order = await env.DB.prepare('SELECT id, total, order_ref FROM orders WHERE payment_id = ?')
+      .bind(clientAccountNumber).first();
+    if (order) {
+      try {
+        const token = await getPayatToken(env);
+        const res = await fetch(`${payatApi(env)}/merchant/rtp/read/${encodeURIComponent(clientAccountNumber)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const rtp = await res.json().catch(() => ({}));
+        if (res.ok) await applyPayatResult(rtp, order, env, ctx);
+      } catch (err) {
+        console.error('Pay@ webhook RTP read failed:', err.message);
+      }
+    }
   }
-
-  const event = safeJson(rawBody, {});
-  if (event.event === 'charge.success' && event.data?.reference) {
-    await applyPaystackResult(event.data, env, ctx);
-  }
-  return new Response('OK', { status: 200, headers: cors }); // anything else is acknowledged and ignored
+  return new Response('OK', { status: 200, headers: cors });
 }
 
 async function handleVerifyPayment(request, env, cors, ctx) {
   const body = await request.json().catch(() => ({}));
   const ref = String(body.order_ref || '');
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref)) return json({ error: 'Order not found' }, cors, 404);
-  const order = await env.DB.prepare('SELECT status FROM orders WHERE order_ref = ?').bind(ref).first();
+  const order = await env.DB.prepare('SELECT id, total, order_ref, status, payment_id FROM orders WHERE order_ref = ?').bind(ref).first();
   if (!order) return json({ error: 'Order not found' }, cors, 404);
-  if (order.status !== 'PENDING' || !env.PAYSTACK_SECRET_KEY) return json({ status: order.status }, cors);
+  if (order.status !== 'PENDING' || !(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET) || !order.payment_id) {
+    return json({ status: order.status }, cors);
+  }
 
   try {
-    const res = await fetch(`${paystackApi(env)}/transaction/verify/${encodeURIComponent(ref)}`, {
-      headers: { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}` },
+    const token = await getPayatToken(env);
+    const res = await fetch(`${payatApi(env)}/merchant/rtp/read/${encodeURIComponent(order.payment_id)}`, {
+      headers: { Authorization: `Bearer ${token}` },
     });
-    const result = await res.json().catch(() => ({}));
-    if (res.ok && result.status && result.data) await applyPaystackResult(result.data, env, ctx);
+    const rtp = await res.json().catch(() => ({}));
+    if (res.ok) await applyPayatResult(rtp, order, env, ctx);
   } catch (err) {
-    console.error('Paystack verify failed:', err.message); // the webhook can still mark it paid
+    console.error('Pay@ verify failed:', err.message); // the webhook can still mark it paid
   }
-  const now = await env.DB.prepare('SELECT status FROM orders WHERE order_ref = ?').bind(ref).first();
-  return json({ status: now.status }, cors);
+  const updated = await env.DB.prepare('SELECT status FROM orders WHERE order_ref = ?').bind(ref).first();
+  return json({ status: updated.status }, cors);
 }
 
-// tx is Paystack's transaction: { reference, status, amount (cents), currency, id }
-async function applyPaystackResult(tx, env, ctx) {
-  const order = await env.DB.prepare('SELECT id, total FROM orders WHERE order_ref = ?')
-    .bind(String(tx.reference || '')).first();
-  if (!order) return;
+// rtp is Pay@'s RTP object. Relevant fields:
+//   accountState: 'ACTIVE' | 'SETTLED' | 'CANCELLED' | 'EXPIRED'
+//   amount: integer cents charged
+//   dateTimePaid / dateTimeSettled: ISO 8601 string when settled
+async function applyPayatResult(rtp, order, env, ctx) {
   const now = new Date().toISOString();
 
-  if (tx.status === 'failed') {
+  if (rtp.accountState === 'CANCELLED' || rtp.accountState === 'EXPIRED') {
     await env.DB.prepare(`UPDATE orders SET status = 'FAILED', updated_at = ? WHERE id = ? AND status = 'PENDING'`)
       .bind(now, order.id).run();
     return;
   }
-  if (tx.status !== 'success') return; // still in progress or abandoned: leave it pending
+  if (rtp.accountState !== 'SETTLED') return; // still ACTIVE (awaiting payment): leave it pending
 
-  // Make sure the amount paid matches what we charged
-  if (tx.currency !== 'ZAR' || Number(tx.amount) !== Math.round(order.total * 100)) {
-    console.error(`Paystack amount mismatch on order ${order.id}: ${tx.amount} ${tx.currency}`);
+  // Verify the settled amount matches what we charged
+  if (Number(rtp.amount) !== Math.round(order.total * 100)) {
+    console.error(`Pay@ amount mismatch on order ${order.id}: got ${rtp.amount} cents, expected ${Math.round(order.total * 100)}`);
     return;
   }
 
-  // Mark the order as paid (the webhook and the verify call can both arrive, so skip orders already paid)
+  const paidAt = rtp.dateTimePaid || rtp.dateTimeSettled || now;
+  // Mark the order as paid (webhook and verify can both arrive, so skip orders already paid)
   const update = await env.DB.prepare(`
-    UPDATE orders SET status = 'PAID', payment_id = ?, amount_paid = ?, paid_at = ?, updated_at = ?
+    UPDATE orders SET status = 'PAID', amount_paid = ?, paid_at = ?, updated_at = ?
     WHERE id = ? AND status != 'PAID'
-  `).bind(String(tx.id || tx.reference), Number(tx.amount) / 100, now, now, order.id).run();
+  `).bind(Number(rtp.amount) / 100, paidAt, now, order.id).run();
 
-  // Email the buyer and the shop once, without keeping Paystack waiting
+  // Email the buyer and the shop once, without keeping Pay@ waiting
   if (update.meta.changes) ctx.waitUntil(sendOrderEmails(order.id, env));
-}
-
-async function hmacSha512Hex(secret, text) {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(text));
-  return [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 // ── Admin: Summary ───────────────────────────────────────────

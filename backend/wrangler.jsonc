@@ -15,22 +15,25 @@
 	],
 	// ── Environment Variables (Secrets) ─────────────────────────
 	// Do NOT put real values here — set them via:
-	//   wrangler secret put PAYSTACK_SECRET_KEY  (sk_test_... to test, sk_live_... for real payments)
+	//   wrangler secret put PAYAT_CLIENT_ID      (issued by Pay@ at onboarding)
+	//   wrangler secret put PAYAT_CLIENT_SECRET  (issued by Pay@ at onboarding)
 	//   wrangler secret put ADMIN_KEY
 	//   wrangler secret put RESEND_API_KEY     (order emails are skipped without it)
 	//   wrangler secret put ORDER_ALERT_EMAIL  (where new order alerts and buyer replies go)
 	//   wrangler secret put RESEND_EFT_TEMPLATE (optional: the Resend template ID for the EFT email, see email-templates/)
 	"vars": {
-		// Where Paystack sends the customer after paying, or after cancelling.
-		// Paystack's webhook goes to https://ushoti-style-worker.sihlek56.workers.dev/api/paystack-webhook
-		// (set it on the Paystack dashboard: Settings > API Keys & Webhooks)
+		// Where the customer lands after checkout.
+		// Configure the Pay@ webhook URL in the Pay@ merchant portal:
+		// https://ushoti-style-worker.sihlek56.workers.dev/api/payat-webhook
 		"RETURN_URL": "https://ushotistyle.co.za/success.html",
 		"CANCEL_URL": "https://ushotistyle.co.za/cart.html"
 	},
 	// ── Test copy (staging) ─────────────────────────────────────
 	// Its own Worker and its own database, so testing never touches real orders.
 	// Deploy:  npx wrangler deploy --env staging
-	// Secrets: npx wrangler secret put ADMIN_KEY --env staging   (and PAYSTACK_SECRET_KEY with a TEST key)
+	// Secrets: npx wrangler secret put ADMIN_KEY --env staging
+	//          npx wrangler secret put PAYAT_CLIENT_ID --env staging
+	//          npx wrangler secret put PAYAT_CLIENT_SECRET --env staging
 	"env": {
 		"staging": {
 			"name": "ushoti-style-worker-staging",
