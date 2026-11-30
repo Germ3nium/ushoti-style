@@ -103,6 +103,18 @@
       <p class="eft-note">Please use the reference exactly as shown so we can match your payment. We start on your order once the money reflects in our account, usually within 1 to 2 business days.</p>
     </section>
 
+    <!-- Pay@ RTP orders: show the account number the customer uses to pay -->
+    <section class="eft-box" id="payat-box" hidden aria-labelledby="payat-title">
+      <h3 id="payat-title">Complete Your Payment with Pay@</h3>
+      <p style="margin:0 0 1rem;opacity:0.8;">Use the account number below to pay at any supported store or via your banking app.</p>
+      <div id="payat-account-number" style="font-size:2rem;font-weight:700;letter-spacing:0.15em;text-align:center;padding:1rem;border:2px solid var(--gold);border-radius:6px;margin-bottom:1rem;"></div>
+      <dl class="eft-details">
+        <div><dt>Amount to pay</dt><dd id="payat-amount"></dd></div>
+        <div><dt>Reference</dt><dd id="payat-ref"></dd></div>
+      </dl>
+      <p class="eft-note" style="margin-top:1rem;"><strong>Where to pay:</strong> Pick n Pay, Shoprite, Checkers, USave, Boxer, Capitec Pay, your banking app, and other Pay@ supported networks. Your order will be confirmed automatically once your payment reflects.</p>
+    </section>
+
     <section class="receipt" id="receipt" hidden aria-labelledby="receipt-title">
       <div class="receipt-head">
         <div>
@@ -161,8 +173,9 @@
         <h5>Information</h5>
         <a href="shipping.html">Shipping and Delivery Policy</a>
         <a href="returns.html">Return, Exchange &amp; Refund Policy</a>
+        <a href="privacy.html">Privacy Policy</a>
         <a href="terms.html">Terms &amp; Conditions</a>
-        <a href="#">Contact Us</a>
+        <a href="contact.html">Contact Us</a>
       </div>
     </div>
     <div class="footer-bottom">

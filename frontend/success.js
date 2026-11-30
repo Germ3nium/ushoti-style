@@ -45,6 +45,7 @@ function renderReceipt(o) {
   $('r-payment-ref').textContent = o.payment_id ? `Paystack reference: ${o.payment_id}` : '';
 
   $('eft-box').hidden = o.status !== 'AWAITING_EFT';
+  $('payat-box').hidden = !(o.status === 'PENDING' && o.payment_id);
   if (o.status === 'AWAITING_EFT') {
     const b = o.bank_details || {};
     const rows = [
@@ -64,6 +65,13 @@ function renderReceipt(o) {
     $('receipt-label').textContent = 'Payment Not Completed';
     $('receipt-heading').textContent = 'Payment Unsuccessful';
     $('receipt-message').textContent = 'Your payment did not go through, so you have not been charged. Please try checking out again.';
+  if (o.status === 'PENDING' && o.payment_id) {
+    $('payat-account-number').textContent = o.payment_id;
+    $('payat-amount').textContent = formatRand(o.total);
+    $('payat-ref').textContent = o.order_number;
+    $('receipt-label').textContent = 'Order Placed';
+    $('receipt-heading').textContent = 'Complete Your Payment with Pay@';
+    $('receipt-message').textContent = `Your order is reserved. Pay ${formatRand(o.total)} using the Pay@ account number below at any supported store or banking app. This page updates automatically once your payment is confirmed.`;
   } else if (o.status === 'PENDING') {
     $('receipt-label').textContent = 'Order Placed';
     $('receipt-heading').textContent = 'Complete Your Payment with Pay@';
