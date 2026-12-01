@@ -118,7 +118,7 @@ async function loadSettings() {
   document.getElementById('set-paxi').value = settings.paxi_fee ?? 150;
   document.getElementById('set-express-fee').value = settings.express_fee ?? '';
   document.getElementById('set-express-time').value = settings.express_time || '';
-  document.getElementById('set-payment-methods').value = settings.payment_methods || 'paystack';
+  document.getElementById('set-payment-methods').value = settings.payment_methods || 'payat';
   const bank = settings.bank_details || {};
   document.getElementById('set-bank-holder').value = bank.account_holder || '';
   document.getElementById('set-bank-name').value = bank.bank || '';

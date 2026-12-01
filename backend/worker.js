@@ -657,18 +657,19 @@ async function handleSignPayment(request, env, cors, ctx) {
   let clientAccountNumber;
   try {
     const token = await getPayatToken(env);
+    const rtpBody = {
+      amount: Math.round(total * 100),
+      clientReferenceNumber: orderRef,
+    };
+    console.log('Pay@ RTP request body:', JSON.stringify(rtpBody));
     const res = await fetch(`${payatApi(env)}/merchant/rtp/create/single`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount: Math.round(total * 100), // Pay@ uses cents
-        clientReferenceNumber: orderRef,
-        description: sanitize(itemName).slice(0, 256),
-        businessName: 'Ushoti Style',
-      }),
+      body: JSON.stringify(rtpBody),
     });
     const result = await res.json().catch(() => ({}));
-    if (!res.ok || !result.clientAccountNumber) throw new Error(result.errorCode || `HTTP ${res.status}`);
+    console.log('Pay@ RTP response:', res.status, JSON.stringify(result));
+    if (!res.ok || !result.clientAccountNumber) throw new Error(`HTTP ${res.status}: ${JSON.stringify(result)}`);
     clientAccountNumber = result.clientAccountNumber;
   } catch (err) {
     console.error('Pay@ RTP create failed:', err.message);
