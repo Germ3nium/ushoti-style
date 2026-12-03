@@ -662,8 +662,6 @@ async function handleSignPayment(request, env, cors, ctx) {
         merchantReference: orderRef.slice(0, 8).toUpperCase(),
         payerName: `${sanitize(body.name_first)} ${sanitize(body.name_last)}`.trim().slice(0, 40) || 'Customer',
         payerEmailAddress: sanitize(body.email_address) || undefined,
-        redirectUrl: `${env.RETURN_URL}?order=${orderRef}`,
-        skipCheckoutPage: true,
       }),
     });
     const result = await res.json().catch(() => ({}));
