@@ -42,10 +42,11 @@ function renderReceipt(o) {
   $('r-customer').innerHTML = `${escapeHtml(`${o.name_first} ${o.name_last}`)}<br>${escapeHtml(o.email)}`;
   $('r-address').innerHTML = [o.street, o.city, `${o.province} ${o.postal_code}`.trim()]
     .filter(Boolean).map(escapeHtml).join('<br>'); // PAXI orders only have a collection point
-  $('r-payment-ref').textContent = o.payment_id ? `Paystack reference: ${o.payment_id}` : '';
+  $('r-payment-ref').textContent = o.payment_id ? `Payment reference: ${o.payment_id}` : '';
 
   $('eft-box').hidden = o.status !== 'AWAITING_EFT';
   $('payat-box').hidden = !(o.status === 'PENDING' && o.payment_id);
+
   if (o.status === 'AWAITING_EFT') {
     const b = o.bank_details || {};
     const rows = [
@@ -65,17 +66,10 @@ function renderReceipt(o) {
     $('receipt-label').textContent = 'Payment Not Completed';
     $('receipt-heading').textContent = 'Payment Unsuccessful';
     $('receipt-message').textContent = 'Your payment did not go through, so you have not been charged. Please try checking out again.';
-  if (o.status === 'PENDING' && o.payment_id) {
-    $('payat-account-number').textContent = o.payment_id;
-    $('payat-amount').textContent = formatRand(o.total);
-    $('payat-ref').textContent = o.order_number;
-    $('receipt-label').textContent = 'Order Placed';
-    $('receipt-heading').textContent = 'Complete Your Payment with Pay@';
-    $('receipt-message').textContent = `Your order is reserved. Pay ${formatRand(o.total)} using the Pay@ account number below at any supported store or banking app. This page updates automatically once your payment is confirmed.`;
   } else if (o.status === 'PENDING') {
     $('receipt-label').textContent = 'Order Placed';
-    $('receipt-heading').textContent = 'Complete Your Payment with Pay@';
-    $('receipt-message').textContent = `Your order is reserved. To complete it, use the Pay@ account number shown on your receipt to pay ${formatRand(o.total)} at any supported retail or digital network. This page will update once your payment is confirmed.`;
+    $('receipt-heading').textContent = 'Confirming Your Payment…';
+    $('receipt-message').textContent = `We're waiting for Stitch to confirm your payment of ${formatRand(o.total)}. This page updates automatically.`;
   } else {
     $('receipt-message').textContent = 'Standard delivery takes about 2 weeks from payment. Express orders arrive sooner. Keep this receipt for your records.';
   }
@@ -84,8 +78,8 @@ function renderReceipt(o) {
   $('print-receipt').hidden = false;
 }
 
-// Paystack can send the customer back a few seconds before its notification reaches us,
-// so ask the backend to check with Paystack directly while the order still shows pending
+// Stitch redirects the customer back after payment, but confirmation may take a moment,
+// so poll verify-payment while the order still shows pending
 async function loadReceipt(ref, attempt = 0) {
   try {
     await fetch(`${API_BASE}/api/verify-payment`, {

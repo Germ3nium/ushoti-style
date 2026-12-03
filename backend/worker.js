@@ -4,9 +4,9 @@
 //   GET    /api/settings              → shop settings shoppers need (delivery fee, banner, slideshow, trending sneakers)
 //   GET    /api/images/:id            → product photo uploaded from the admin page
 //   GET    /api/orders/:ref           → receipt for one order (the ref is an unguessable UUID)
-//   POST   /api/sign-payment          → creates a PENDING order and a Pay@ RTP, returns the client account number
-//   POST   /api/verify-payment        → polls Pay@ for an order's payment status (the success page calls it)
-//   POST   /api/payat-webhook         → Pay@ settled notification (marks order PAID, emails the buyer)
+//   POST   /api/sign-payment          → creates a PENDING order and a Stitch payment link, returns the link URL
+//   POST   /api/verify-payment        → polls Stitch for an order's payment status (the success page calls it)
+//   POST   /api/payat-webhook         → Stitch webhook (marks order PAID, emails the buyer)
 //   POST   /api/admin/login           → swaps the admin PIN (or the admin key) for a session token
 //   Admin (Authorization: Bearer <session token or ADMIN_KEY>):
 //   GET    /api/admin/pin             → whether a PIN has been set
@@ -21,34 +21,31 @@
 //   POST   /api/admin/images          → upload a product photo (raw image body), returns its url
 //   PUT    /api/admin/settings        → update shop settings (delivery fee, banner, slideshow, trending sneakers)
 
-// Pay@ YAPI: OAuth 2.0 client credentials. PAYAT_API_BASE only exists so local tests can point at a stand-in server.
-const PAYAT_API = 'https://go.payat.co.za/yapi/v1';
-const PAYAT_TOKEN_URL = 'https://go.payat.co.za/yapi/oauth/token';
-const payatApi = env => env.PAYAT_API_BASE || PAYAT_API;
+// Stitch Express: credentials go in the JSON body (not Basic auth header).
+// Tokens last 15 minutes; we cache in-isolate and refresh 1 minute early.
+const STITCH_API = 'https://express.stitch.money/api/v1';
+const STITCH_TOKEN_URL = 'https://express.stitch.money/api/v1/token';
 
-// In-memory token cache (lives for the lifetime of this Worker isolate, typically minutes to hours).
-// Cloudflare Workers are stateless across requests but a single isolate handles many requests,
-// so this avoids fetching a new token on every call without needing KV storage.
-let _payatToken = null;
-let _payatTokenExpiry = 0;
+let _stitchToken = null;
+let _stitchTokenExpiry = 0;
 
-async function getPayatToken(env) {
+async function getStitchToken(env) {
   const now = Date.now();
-  if (_payatToken && now < _payatTokenExpiry) return _payatToken;
-  const res = await fetch(PAYAT_TOKEN_URL, {
+  if (_stitchToken && now < _stitchTokenExpiry) return _stitchToken;
+  const res = await fetch(STITCH_TOKEN_URL, {
     method: 'POST',
-    headers: {
-      Authorization: 'Basic ' + btoa(`${env.PAYAT_CLIENT_ID}:${env.PAYAT_CLIENT_SECRET}`),
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: 'grant_type=client_credentials&scope=rtp%3Aread%20rtp%3Acreate%3Asingle',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      clientId: env.STITCH_CLIENT_ID,
+      clientSecret: env.STITCH_CLIENT_SECRET,
+      scope: 'client_paymentrequest',
+    }),
   });
-  if (!res.ok) throw new Error(`Pay@ token request failed: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`Stitch token request failed: HTTP ${res.status}`);
   const data = await res.json();
-  _payatToken = data.access_token;
-  // Refresh 60 s before expiry to avoid using a token that expires mid-request
-  _payatTokenExpiry = now + (data.expires_in - 60) * 1000;
-  return _payatToken;
+  _stitchToken = data.data.accessToken;
+  _stitchTokenExpiry = now + 14 * 60 * 1000; // 15 min lifetime, refresh 1 min early
+  return _stitchToken;
 }
 
 const EMAIL_FROM = 'Ushoti Style <orders@ushotistyle.co.za>';
@@ -593,7 +590,7 @@ function validateStories(list) {
   return stories;
 }
 
-// ── Sign Payment ─────────────────────────────────────────────
+// ── Sign Payment (Stitch) ────────────────────────────────────
 // Prices come from the database, never from the browser.
 async function handleSignPayment(request, env, cors, ctx) {
   const body = await request.json();
@@ -618,7 +615,7 @@ async function handleSignPayment(request, env, cors, ctx) {
   if (express && settings.express_fee === null) return json({ error: 'Express delivery is not available right now' }, cors, 400);
   // EFT when the customer chose it, or when it's the only way to pay
   const eft = settings.payment_methods === 'eft' || (settings.payment_methods === 'both' && body.payment_method === 'eft');
-  if (!eft && !(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET)) return json({ error: 'Payments are not set up yet' }, cors, 503);
+  if (!eft && !(env.STITCH_CLIENT_ID && env.STITCH_CLIENT_SECRET)) return json({ error: 'Payments are not set up yet' }, cors, 503);
   const shipping = paxi ? settings.paxi_fee : express ? settings.express_fee : settings.shipping_fee;
   // The order keeps subtotal and total, so the discount is always subtotal + shipping - total
   const discount = comboDiscount(items, settings.combo_deals);
@@ -652,37 +649,38 @@ async function handleSignPayment(request, env, cors, ctx) {
     return json({ order_ref: orderRef, eft: true }, cors);
   }
 
-  // Ask Pay@ to create an RTP for this order. The clientReferenceNumber ties the RTP back to our order.
-  // Pay@ returns a 14-digit clientAccountNumber the customer uses to pay at any supported network.
-  let clientAccountNumber;
+  // Create a Stitch payment link. merchantReference must be ≤50 chars, alphanumeric/spaces/hyphens.
+  // We use the first 8 chars of the UUID (always hex, always safe) as the reference.
+  let paymentLink, paymentId;
   try {
-    const token = await getPayatToken(env);
-    const rtpBody = {
-      amount: Math.round(total * 100),
-      clientReferenceNumber: orderRef,
-    };
-    console.log('Pay@ RTP request body:', JSON.stringify(rtpBody));
-    const res = await fetch(`${payatApi(env)}/merchant/rtp/create/single`, {
+    const token = await getStitchToken(env);
+    const res = await fetch(`${STITCH_API}/payment-links`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(rtpBody),
+      body: JSON.stringify({
+        amount: Math.round(total * 100),
+        merchantReference: orderRef.slice(0, 8).toUpperCase(),
+        payerName: `${sanitize(body.name_first)} ${sanitize(body.name_last)}`.trim().slice(0, 40) || 'Customer',
+        payerEmailAddress: sanitize(body.email_address) || undefined,
+        skipCheckoutPage: true,
+      }),
     });
     const result = await res.json().catch(() => ({}));
-    console.log('Pay@ RTP response:', res.status, JSON.stringify(result));
-    if (!res.ok || !result.clientAccountNumber) throw new Error(`HTTP ${res.status}: ${JSON.stringify(result)}`);
-    clientAccountNumber = result.clientAccountNumber;
+    if (!res.ok || !result.data?.payment?.link) throw new Error(`HTTP ${res.status}: ${JSON.stringify(result)}`);
+    paymentLink = result.data.payment.link;
+    paymentId   = result.data.payment.id;
   } catch (err) {
-    console.error('Pay@ RTP create failed:', err.message);
+    console.error('Stitch payment-link create failed:', err.message);
     await env.DB.prepare(`UPDATE orders SET status = 'FAILED', updated_at = ? WHERE order_ref = ?`)
       .bind(new Date().toISOString(), orderRef).run();
     return json({ error: 'We could not start the payment. Please try again in a moment.' }, cors, 502);
   }
 
-  // Store the clientAccountNumber so verify-payment and the webhook can look up the order
+  // Store the Stitch payment id so verify-payment can poll the status
   await env.DB.prepare(`UPDATE orders SET payment_id = ?, updated_at = ? WHERE order_ref = ?`)
-    .bind(clientAccountNumber, new Date().toISOString(), orderRef).run();
+    .bind(paymentId, new Date().toISOString(), orderRef).run();
 
-  return json({ client_account_number: clientAccountNumber, order_ref: orderRef }, cors);
+  return json({ payment_link: paymentLink, order_ref: orderRef }, cors);
 }
 
 // ── Receipt ──────────────────────────────────────────────────
@@ -804,34 +802,22 @@ function comboSaving(unitPrices, deals) {
   return full(counts) - best(counts);
 }
 
-// ── Pay@ YAPI payments ───────────────────────────────────────
-// Two ways an order gets marked paid, and either is enough:
-//  1. The success page polling /api/verify-payment, which reads the RTP status from Pay@
-//  2. Pay@'s settled webhook (configure the URL in the Pay@ merchant portal)
-// Both end in applyPayatResult, which checks the amount.
+// ── Stitch payments ──────────────────────────────────────────
+// Two ways an order gets marked paid:
+//  1. The success page polling /api/verify-payment (GET /payment-links/{id})
+//  2. Stitch webhook posted to /api/payat-webhook (configure in Stitch dashboard)
+// Both end in applyStitchResult.
 
-// Pay@ webhook: called when an RTP settles. The body contains the clientAccountNumber.
-// Configure this URL in the Pay@ merchant portal: https://<your-worker>/api/payat-webhook
+// Stitch webhook: body contains { event: 'payment_link.paid', data: { id, status, amount, paidAt } }
 async function handlePayatWebhook(request, env, cors, ctx) {
-  if (!(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET)) return new Response('NOT_SET_UP', { status: 503, headers: cors });
+  if (!(env.STITCH_CLIENT_ID && env.STITCH_CLIENT_SECRET)) return new Response('NOT_SET_UP', { status: 503, headers: cors });
   const event = await request.json().catch(() => ({}));
-  // Pay@ sends the clientAccountNumber of the settled RTP
-  const clientAccountNumber = String(event.clientAccountNumber || event.client_account_number || '');
-  if (clientAccountNumber) {
+  const payment = event.data || {};
+  const paymentId = String(payment.id || '');
+  if (paymentId) {
     const order = await env.DB.prepare('SELECT id, total, order_ref FROM orders WHERE payment_id = ?')
-      .bind(clientAccountNumber).first();
-    if (order) {
-      try {
-        const token = await getPayatToken(env);
-        const res = await fetch(`${payatApi(env)}/merchant/rtp/read/${encodeURIComponent(clientAccountNumber)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const rtp = await res.json().catch(() => ({}));
-        if (res.ok) await applyPayatResult(rtp, order, env, ctx);
-      } catch (err) {
-        console.error('Pay@ webhook RTP read failed:', err.message);
-      }
-    }
+      .bind(paymentId).first();
+    if (order) await applyStitchResult(payment, order, env, ctx);
   }
   return new Response('OK', { status: 200, headers: cors });
 }
@@ -842,52 +828,50 @@ async function handleVerifyPayment(request, env, cors, ctx) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref)) return json({ error: 'Order not found' }, cors, 404);
   const order = await env.DB.prepare('SELECT id, total, order_ref, status, payment_id FROM orders WHERE order_ref = ?').bind(ref).first();
   if (!order) return json({ error: 'Order not found' }, cors, 404);
-  if (order.status !== 'PENDING' || !(env.PAYAT_CLIENT_ID && env.PAYAT_CLIENT_SECRET) || !order.payment_id) {
+  if (order.status !== 'PENDING' || !(env.STITCH_CLIENT_ID && env.STITCH_CLIENT_SECRET) || !order.payment_id) {
     return json({ status: order.status }, cors);
   }
 
   try {
-    const token = await getPayatToken(env);
-    const res = await fetch(`${payatApi(env)}/merchant/rtp/read/${encodeURIComponent(order.payment_id)}`, {
+    const token = await getStitchToken(env);
+    const res = await fetch(`${STITCH_API}/payment-links/${encodeURIComponent(order.payment_id)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const rtp = await res.json().catch(() => ({}));
-    if (res.ok) await applyPayatResult(rtp, order, env, ctx);
+    const result = await res.json().catch(() => ({}));
+    if (res.ok) await applyStitchResult(result.data?.payment || {}, order, env, ctx);
   } catch (err) {
-    console.error('Pay@ verify failed:', err.message); // the webhook can still mark it paid
+    console.error('Stitch verify failed:', err.message);
   }
   const updated = await env.DB.prepare('SELECT status FROM orders WHERE order_ref = ?').bind(ref).first();
   return json({ status: updated.status }, cors);
 }
 
-// rtp is Pay@'s RTP object. Relevant fields:
-//   accountState: 'ACTIVE' | 'SETTLED' | 'CANCELLED' | 'EXPIRED'
-//   amount: integer cents charged
-//   dateTimePaid / dateTimeSettled: ISO 8601 string when settled
-async function applyPayatResult(rtp, order, env, ctx) {
+// payment is Stitch's payment object. Relevant fields:
+//   status: 'PENDING' | 'PAID' | 'CANCELLED' | 'EXPIRED'
+//   amount: integer cents
+//   paidAt: ISO 8601 string
+async function applyStitchResult(payment, order, env, ctx) {
   const now = new Date().toISOString();
 
-  if (rtp.accountState === 'CANCELLED' || rtp.accountState === 'EXPIRED') {
+  if (payment.status === 'CANCELLED' || payment.status === 'EXPIRED') {
     await env.DB.prepare(`UPDATE orders SET status = 'FAILED', updated_at = ? WHERE id = ? AND status = 'PENDING'`)
       .bind(now, order.id).run();
     return;
   }
-  if (rtp.accountState !== 'SETTLED') return; // still ACTIVE (awaiting payment): leave it pending
+  if (payment.status !== 'PAID') return; // still PENDING: leave it
 
-  // Verify the settled amount matches what we charged
-  if (Number(rtp.amount) !== Math.round(order.total * 100)) {
-    console.error(`Pay@ amount mismatch on order ${order.id}: got ${rtp.amount} cents, expected ${Math.round(order.total * 100)}`);
+  // Verify the paid amount matches what we charged
+  if (Number(payment.amount) !== Math.round(order.total * 100)) {
+    console.error(`Stitch amount mismatch on order ${order.id}: got ${payment.amount} cents, expected ${Math.round(order.total * 100)}`);
     return;
   }
 
-  const paidAt = rtp.dateTimePaid || rtp.dateTimeSettled || now;
-  // Mark the order as paid (webhook and verify can both arrive, so skip orders already paid)
+  const paidAt = payment.paidAt || now;
   const update = await env.DB.prepare(`
     UPDATE orders SET status = 'PAID', amount_paid = ?, paid_at = ?, updated_at = ?
     WHERE id = ? AND status != 'PAID'
-  `).bind(Number(rtp.amount) / 100, paidAt, now, order.id).run();
+  `).bind(Number(payment.amount) / 100, paidAt, now, order.id).run();
 
-  // Email the buyer and the shop once, without keeping Pay@ waiting
   if (update.meta.changes) ctx.waitUntil(sendOrderEmails(order.id, env));
 }
 

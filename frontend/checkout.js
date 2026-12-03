@@ -33,7 +33,7 @@ function paymentMethod() {
 }
 
 function payButtonText() {
-  return paymentMethod() === 'eft' ? 'Place Order & Pay by EFT' : 'Pay Securely with Pay@';
+  return paymentMethod() === 'eft' ? 'Place Order & Pay by EFT' : 'Pay Securely with Stitch';
 }
 
 function syncPaymentChoice() {
@@ -42,7 +42,7 @@ function syncPaymentChoice() {
   document.getElementById('pay-btn').textContent = payButtonText();
   document.getElementById('pay-note-text').textContent = paymentMethod() === 'eft'
     ? "After you place the order you'll see our bank details. Use your order number as the reference."
-    : 'Secured by Pay@ — Pay at retail & digital networks';
+    : 'Secured by Stitch — Card, Capitec Pay & more';
 }
 
 document.querySelectorAll('input[name="payment_method"]').forEach(radio => {
@@ -85,12 +85,16 @@ async function handleCheckout(e) {
     });
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !(data.client_account_number || data.eft)) throw new Error(data.error || 'Could not start payment');
+    if (!res.ok || !(data.payment_link || data.eft)) throw new Error(data.error || 'Could not start payment');
 
-    // The success page uses this to show the receipt
     try { localStorage.setItem('ushoti_last_order', data.order_ref); } catch { /* ignore */ }
-    // EFT and Pay@ RTP orders both go to the success/receipt page
-    window.location.href = `success.html?order=${data.order_ref}`;
+    if (data.eft) {
+      // EFT: go straight to the receipt/bank details page
+      window.location.href = `success.html?order=${data.order_ref}`;
+    } else {
+      // Stitch: redirect to the hosted payment page; Stitch sends the customer back after paying
+      window.location.href = data.payment_link;
+    }
 
   } catch (err) {
     btn.textContent = payButtonText();
